@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  relayer:
+    build:
+      context: ./relayer
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./relayer/storage:/app/storage
+      - ./relayer/events:/app/events
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+    networks:
+      - fhe-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  coprocessor-1:
+    build:
+      context: ./coprocessor
+      dockerfile: Dockerfile
+    ports:
+      - "8081:8080"
+    environment:
+      - COPROCESSOR_ID=coproc-1
+      - RELAYER_URL=http://relayer:3001
+      - PORT=8080
+    depends_on:
+      - relayer
+    networks:
+      - fhe-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  coprocessor-2:
+    build:
+      context: ./coprocessor
+      dockerfile: Dockerfile
+    ports:
+      - "8082:8080"
+    environment:
+      - COPROCESSOR_ID=coproc-2
+      - RELAYER_URL=http://relayer:3001
+      - PORT=8080
+    depends_on:
+      - relayer
+    networks:
+      - fhe-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  coprocessor-3:
+    build:
+      context: ./coprocessor
+      dockerfile: Dockerfile
+    ports:
+      - "8083:8080"
+    environment:
+      - COPROCESSOR_ID=coproc-3
+      - RELAYER_URL=http://relayer:3001
+      - PORT=8080
+    depends_on:
+      - relayer
+    networks:
+      - fhe-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Optional: Client service (for development)
+  # Uncomment if you want to run the client in Docker too
+  # client:
+  #   build:
+  #     context: ./client
+  #     dockerfile: Dockerfile
+  #   ports:
+  #     - "3000:3000"
+  #   environment:
+  #     - NODE_ENV=development
+  #     - NEXT_PUBLIC_RELAYER_URL=http://localhost:3001
+  #   depends_on:
+  #     - relayer
+  #   networks:
+  #     - fhe-network
+
+networks:
+  fhe-network:
+    driver: bridge
+
+volumes:
+  blockchain-data:
