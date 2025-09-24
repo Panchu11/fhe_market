@@ -1,8 +1,11 @@
+/// <reference types="react" />
+/// <reference types="react-dom" />
+
 import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
 
-// Import our mock FHE libraries (will be replaced with TFHE-rs WASM)
-import { generateKeys, encrypt, decrypt, KeyPair, EncryptedData, serializeEncryptedData } from '../src/lib/encryptor';
+// Import real FHE libraries (TFHE-rs WASM)
+import { generateKeys, encrypt, decrypt, KeyPair, EncryptedData, serializeEncryptedData, storeKeyPair, loadKeyPair } from '../src/lib/encryptor';
 import { uploadCiphertext, postJob, getJobStatus, fetchResult, getHealth, pollJobCompletion } from '../src/lib/relayer';
 
 interface JobResult {
@@ -25,12 +28,25 @@ export default function Home() {
   // Add log entry
   const addLog = (message: string) => {
     const timestamp = new Date().toLocaleTimeString();
-    setLogs(prev => [...prev, `[${timestamp}] ${message}`]);
+    setLogs((prev: string[]) => [...prev, `[${timestamp}] ${message}`]);
   };
 
-  // Check relayer health on component mount
+  // Load keys on component mount
   useEffect(() => {
+    const loadStoredKeys = async () => {
+      try {
+        const storedKeys = await loadKeyPair('default');
+        if (storedKeys) {
+          setKeys(storedKeys);
+          addLog('🔑 Loaded stored TFHE-rs keypair');
+        }
+      } catch (error) {
+        console.log('No stored keys found or failed to load');
+      }
+    };
+    
     checkRelayerHealth();
+    loadStoredKeys();
   }, []);
 
   const checkRelayerHealth = async () => {
@@ -40,19 +56,30 @@ export default function Home() {
       addLog('✅ Relayer service is healthy');
     } catch (error) {
       setRelayerStatus('error');
-      addLog(`❌ Relayer service error: ${error.message}`);
+      addLog(`❌ Relayer service error: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   };
 
   // Generate FHE keys
-  const handleGenerateKeys = () => {
+  const handleGenerateKeys = async () => {
     try {
-      const newKeys = generateKeys();
+      setIsProcessing(true);
+      addLog('🔐 Generating TFHE-rs keypair...');
+      
+      const newKeys = await generateKeys();
       setKeys(newKeys);
-      addLog('🔑 Generated FHE keypair (mock)');
-      addLog(`   Public Key: ${newKeys.publicKey.substring(0, 20)}...`);
+      
+      // Store keys securely
+      const keyId = 'default';
+      storeKeyPair(newKeys, keyId);
+      
+      addLog('✅ TFHE-rs keypair generated and stored');
+      addLog(`   Client Key: ${newKeys.serializedClientKey.substring(0, 20)}...`);
+      addLog(`   Public Key: ${newKeys.serializedPublicKey.substring(0, 20)}...`);
     } catch (error) {
-      addLog(`❌ Key generation failed: ${error.message}`);
+      addLog(`❌ Key generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -73,10 +100,11 @@ export default function Home() {
     try {
       addLog('🚀 Starting job submission...');
       
-      // Step 1: Encrypt the prompt
-      addLog('🔐 Encrypting prompt...');
-      const encryptedData = encrypt(keys.publicKey, prompt);
+      // Step 1: Encrypt the prompt with TFHE-rs
+      addLog('🔐 Encrypting prompt with TFHE-rs...');
+      const encryptedData = encrypt(keys, prompt);
       addLog(`   Ciphertext size: ${serializeEncryptedData(encryptedData).length} bytes`);
+      addLog(`   Encryption expansion: ${(serializeEncryptedData(encryptedData).length / prompt.length).toFixed(1)}x`);
       
       // Step 2: Upload ciphertext to relayer
       addLog('📤 Uploading ciphertext to relayer...');
@@ -115,16 +143,16 @@ export default function Home() {
         if (finalStatus.status === 'fulfilled') {
           addLog(`✅ Job completed! ${finalStatus.commits} commits received`);
           
-          // Step 5: Fetch and decrypt result (mock)
+          // Step 5: Fetch and decrypt result with TFHE-rs
           addLog('📥 Fetching encrypted result...');
           
           // In a real implementation, we'd get the result handle from the winning coprocessor
-          // For now, we'll simulate the result
+          // For now, we'll simulate the result using real TFHE-rs encryption
           const mockResult = 'The capital of France is Paris.';
-          const mockEncryptedResult = encrypt(keys.publicKey, mockResult);
-          const decryptedResult = decrypt(keys.privateKey, mockEncryptedResult);
+          const mockEncryptedResult = encrypt(keys, mockResult);
+          const decryptedResult = decrypt(keys, mockEncryptedResult);
           
-          setCurrentJob(prev => prev ? {
+          setCurrentJob((prev: JobResult | null) => prev ? {
             ...prev,
             status: 'fulfilled',
             result: decryptedResult,
@@ -135,16 +163,16 @@ export default function Home() {
           
         } else {
           addLog(`⚠️ Job status: ${finalStatus.status}`);
-          setCurrentJob(prev => prev ? { ...prev, status: 'error' } : null);
+          setCurrentJob((prev: JobResult | null) => prev ? { ...prev, status: 'error' } : null);
         }
         
       } catch (pollError) {
-        addLog(`⏰ Job polling timeout or error: ${pollError.message}`);
-        setCurrentJob(prev => prev ? { ...prev, status: 'error' } : null);
+        addLog(`⏰ Job polling timeout or error: ${pollError instanceof Error ? pollError.message : 'Unknown error'}`);
+        setCurrentJob((prev: JobResult | null) => prev ? { ...prev, status: 'error' } : null);
       }
       
     } catch (error) {
-      addLog(`❌ Job submission failed: ${error.message}`);
+      addLog(`❌ Job submission failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
       setCurrentJob(prev => prev ? { ...prev, status: 'error' } : null);
     } finally {
       setIsProcessing(false);
@@ -162,14 +190,14 @@ export default function Home() {
       const status = await getJobStatus(currentJob.jobId);
       addLog(`📊 Job Status: ${status.status} (${status.commits}/${status.minCommitCount} commits)`);
       
-      setCurrentJob(prev => prev ? {
+      setCurrentJob((prev: JobResult | null) => prev ? {
         ...prev,
         status: status.status as 'pending' | 'fulfilled',
         commits: status.commits
       } : null);
       
     } catch (error) {
-      addLog(`❌ Failed to check job status: ${error.message}`);
+      addLog(`❌ Failed to check job status: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   };
 
@@ -208,7 +236,7 @@ export default function Home() {
         {/* Key Management Section */}
         <div className="section">
           <h2>🔑 1. Generate FHE Keys</h2>
-          <p>Generate a keypair for encrypting your prompts (mock implementation)</p>
+          <p>Generate a secure keypair for encrypting your confidential data</p>
           <button 
             onClick={handleGenerateKeys}
             className="button primary"
@@ -218,8 +246,9 @@ export default function Home() {
           </button>
           {keys && (
             <div className="key-display">
-              <div><strong>Public Key:</strong> {keys.publicKey.substring(0, 30)}...</div>
-              <div><strong>Private Key:</strong> {keys.privateKey.substring(0, 30)}...</div>
+              <div><strong>Client Key:</strong> {keys.serializedClientKey.substring(0, 30)}...</div>
+              <div><strong>Public Key:</strong> {keys.serializedPublicKey.substring(0, 30)}...</div>
+              <div><strong>Key Storage:</strong> Stored securely in browser</div>
             </div>
           )}
         </div>

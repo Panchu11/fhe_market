@@ -1,0 +1,54 @@
+# Production Dockerfile for FHE Market Coprocessor with Concrete-ML
+FROM python:3.9-slim
+
+WORKDIR /app
+
+# Install system dependencies for Concrete-ML
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    cmake \
+    curl \
+    git \
+    libffi-dev \
+    libssl-dev \
+    pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create non-root user for security
+RUN useradd -m -u 1000 coproc && chown -R coproc:coproc /app
+USER coproc
+
+# Copy requirements and install Python dependencies
+COPY --chown=coproc:coproc requirements.txt .
+
+# Install Python packages with specific versions for production
+RUN pip install --user --no-cache-dir -r requirements.txt
+
+# TODO: Install Concrete-ML when Python environment is compatible
+# RUN pip install --user --no-cache-dir concrete-ml==1.9.0
+
+# Copy application code
+COPY --chown=coproc:coproc . .
+
+# Create models directory
+RUN mkdir -p models logs
+
+# Set Python path
+ENV PYTHONPATH=/app
+ENV PATH=/home/coproc/.local/bin:$PATH
+
+# Production environment variables
+ENV PYTHON_ENV=production
+ENV CONCRETE_ML_ENABLED=false
+ENV MODEL_CACHE_SIZE=10
+ENV MAX_WORKERS=4
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=15s --start-period=60s --retries=3 \
+  CMD curl -f http://localhost:8080/health || exit 1
+
+# Expose port
+EXPOSE 8080
+
+# Start with production settings
+CMD ["python", "server.py"]

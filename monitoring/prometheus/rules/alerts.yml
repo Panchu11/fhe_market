@@ -1,0 +1,229 @@
+groups:
+  - name: fhe-market-alerts
+    rules:
+      # Service availability alerts
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "Service {{ $labels.job }} on instance {{ $labels.instance }} has been down for more than 1 minute."
+
+      # High CPU usage
+      - alert: HighCPUUsage
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is above 80% for more than 5 minutes on {{ $labels.instance }}."
+
+      # High memory usage
+      - alert: HighMemoryUsage
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is above 85% for more than 5 minutes on {{ $labels.instance }}."
+
+      # Disk space usage
+      - alert: DiskSpaceUsage
+        expr: (node_filesystem_size_bytes - node_filesystem_avail_bytes) / node_filesystem_size_bytes * 100 > 90
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: "Disk usage is above 90% on {{ $labels.instance }} mount point {{ $labels.mountpoint }}."
+
+  - name: fhe-application-alerts
+    rules:
+      # FHE Client alerts
+      - alert: FHEClientHighErrorRate
+        expr: rate(http_requests_total{job="fhe-client", status=~"5.."}[5m]) / rate(http_requests_total{job="fhe-client"}[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate in FHE Client"
+          description: "FHE Client error rate is above 10% for more than 2 minutes."
+
+      - alert: FHEClientHighResponseTime
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job="fhe-client"}[5m])) > 2
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High response time in FHE Client"
+          description: "95th percentile response time is above 2 seconds for FHE Client."
+
+      # FHE Relayer alerts
+      - alert: FHERelayerJobProcessingDelay
+        expr: fhe_relayer_job_queue_size > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High job queue size in FHE Relayer"
+          description: "FHE Relayer job queue has more than 100 pending jobs for more than 5 minutes."
+
+      - alert: FHERelayerDatabaseConnectionFailed
+        expr: fhe_relayer_db_connections_failed_total > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Database connection failures in FHE Relayer"
+          description: "FHE Relayer is experiencing database connection failures."
+
+      # FHE Coprocessor alerts
+      - alert: FHECoprocessorHighInferenceTime
+        expr: histogram_quantile(0.95, rate(fhe_coprocessor_inference_duration_seconds_bucket[5m])) > 30
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High inference time in FHE Coprocessor"
+          description: "95th percentile inference time is above 30 seconds for FHE Coprocessor."
+
+      - alert: FHECoprocessorModelLoadFailure
+        expr: increase(fhe_coprocessor_model_load_failures_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Model load failures in FHE Coprocessor"
+          description: "FHE Coprocessor is experiencing model loading failures."
+
+      - alert: FHECoprocessorHighMemoryUsage
+        expr: fhe_coprocessor_memory_usage_bytes / fhe_coprocessor_memory_limit_bytes > 0.9
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage in FHE Coprocessor"
+          description: "FHE Coprocessor memory usage is above 90% of the limit."
+
+  - name: database-alerts
+    rules:
+      # PostgreSQL alerts
+      - alert: PostgreSQLDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "PostgreSQL database is down for more than 1 minute."
+
+      - alert: PostgreSQLHighConnections
+        expr: pg_stat_activity_count > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High number of PostgreSQL connections"
+          description: "PostgreSQL has more than 80 active connections for more than 5 minutes."
+
+      - alert: PostgreSQLSlowQueries
+        expr: pg_stat_activity_max_tx_duration{state="active"} > 300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slow queries in PostgreSQL"
+          description: "PostgreSQL has queries running for more than 5 minutes."
+
+      # Redis alerts
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is down"
+          description: "Redis server is down for more than 1 minute."
+
+      - alert: RedisHighMemoryUsage
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage in Redis"
+          description: "Redis memory usage is above 90% of the limit for more than 5 minutes."
+
+      - alert: RedisHighConnectionCount
+        expr: redis_connected_clients > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High number of Redis connections"
+          description: "Redis has more than 100 connected clients for more than 5 minutes."
+
+  - name: blockchain-alerts
+    rules:
+      # Blockchain connectivity
+      - alert: BlockchainNodeDown
+        expr: blockchain_node_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Blockchain node is down"
+          description: "Blockchain node connectivity is down for more than 2 minutes."
+
+      - alert: BlockchainHighGasPrice
+        expr: blockchain_gas_price_wei > 100000000000  # 100 gwei
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High gas prices on blockchain"
+          description: "Gas prices are above 100 gwei for more than 10 minutes."
+
+      - alert: BlockchainSyncLag
+        expr: blockchain_latest_block - blockchain_synced_block > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Blockchain sync lag detected"
+          description: "Blockchain node is lagging behind the latest block by more than 10 blocks."
+
+  - name: security-alerts
+    rules:
+      # Unusual activity patterns
+      - alert: HighErrorRate
+        expr: rate(http_requests_total{status=~"4..|5.."}[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High HTTP error rate detected"
+          description: "HTTP error rate is above 10 requests per second for more than 2 minutes."
+
+      - alert: SuspiciousTrafficPattern
+        expr: rate(http_requests_total[1m]) > 1000
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Suspicious traffic pattern detected"
+          description: "HTTP request rate is above 1000 requests per second, possible DDoS attack."
+
+      # SSL/TLS certificate expiration
+      - alert: SSLCertificateExpiring
+        expr: ssl_certificate_expiry_days < 30
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "SSL certificate expiring soon"
+          description: "SSL certificate will expire in less than 30 days."

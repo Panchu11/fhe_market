@@ -1,0 +1,205 @@
+version: '3.8'
+
+services:
+  # Production Relayer with Gateway Integration
+  relayer-prod:
+    build:
+      context: ./relayer
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - ZAMA_GATEWAY_URL=${ZAMA_GATEWAY_URL:-http://gateway:7077}
+      - GATEWAY_API_KEY=${GATEWAY_API_KEY}
+      - RELAYER_PRIVATE_KEY=${RELAYER_PRIVATE_KEY}
+      - BLOCKCHAIN_URL=${BLOCKCHAIN_URL:-https://testnet.fhevm.zama.ai}
+    volumes:
+      - ./relayer/storage:/app/storage
+      - ./relayer/events:/app/events
+    networks:
+      - fhe-network-prod
+    depends_on:
+      - gateway
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Production Coprocessors with Concrete-ML
+  coprocessor-prod-1:
+    build:
+      context: ./coprocessor
+      dockerfile: Dockerfile.prod
+    ports:
+      - "8081:8080"
+    environment:
+      - COPROCESSOR_ID=coproc-prod-1
+      - RELAYER_URL=http://relayer-prod:3001
+      - PORT=8080
+      - PYTHON_ENV=production
+      - MODEL_PATH=/app/models
+      - CONCRETE_ML_ENABLED=true
+    volumes:
+      - ./coprocessor/models:/app/models
+    depends_on:
+      - relayer-prod
+    networks:
+      - fhe-network-prod
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  coprocessor-prod-2:
+    build:
+      context: ./coprocessor
+      dockerfile: Dockerfile.prod
+    ports:
+      - "8082:8080"
+    environment:
+      - COPROCESSOR_ID=coproc-prod-2
+      - RELAYER_URL=http://relayer-prod:3001
+      - PORT=8080
+      - PYTHON_ENV=production
+      - MODEL_PATH=/app/models
+      - CONCRETE_ML_ENABLED=true
+    volumes:
+      - ./coprocessor/models:/app/models
+    depends_on:
+      - relayer-prod
+    networks:
+      - fhe-network-prod
+    restart: unless-stopped
+
+  coprocessor-prod-3:
+    build:
+      context: ./coprocessor
+      dockerfile: Dockerfile.prod
+    ports:
+      - "8083:8080"
+    environment:
+      - COPROCESSOR_ID=coproc-prod-3
+      - RELAYER_URL=http://relayer-prod:3001
+      - PORT=8080
+      - PYTHON_ENV=production
+      - MODEL_PATH=/app/models
+      - CONCRETE_ML_ENABLED=true
+    volumes:
+      - ./coprocessor/models:/app/models
+    depends_on:
+      - relayer-prod
+    networks:
+      - fhe-network-prod
+    restart: unless-stopped
+
+  # Production Client (Optional - can be deployed separately)
+  client-prod:
+    build:
+      context: ./client
+      dockerfile: Dockerfile.prod
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_RELAYER_URL=https://api.fhemarket.com
+      - NEXT_PUBLIC_BLOCKCHAIN_URL=https://testnet.fhevm.zama.ai
+      - NEXT_PUBLIC_GATEWAY_URL=https://gateway.fhemarket.com
+    depends_on:
+      - relayer-prod
+    networks:
+      - fhe-network-prod
+    restart: unless-stopped
+
+  # Zama Gateway (Production - configure with real Gateway URL)
+  # NOTE: Real Gateway is typically hosted by Zama, not self-deployed
+  # Configure ZAMA_GATEWAY_URL in .env.prod instead
+
+  # Monitoring and Metrics
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+    networks:
+      - fhe-network-prod
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks:
+      - fhe-network-prod
+    restart: unless-stopped
+
+  # Redis for production caching and job queues
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - fhe-network-prod
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+
+  # PostgreSQL for production data persistence
+  postgres:
+    image: postgres:15-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=fhemarket
+      - POSTGRES_USER=${DB_USER:-fhemarket}
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - fhe-network-prod
+    restart: unless-stopped
+
+  # Nginx Load Balancer and Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - relayer-prod
+      - client-prod
+    networks:
+      - fhe-network-prod
+    restart: unless-stopped
+
+networks:
+  fhe-network-prod:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: fhe-prod-bridge
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+  grafana-data:
+    driver: local
+  ssl-certs:
+    driver: local

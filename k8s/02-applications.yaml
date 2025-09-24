@@ -1,0 +1,253 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: client
+  namespace: fhe-market
+  labels:
+    app: client
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: client
+  template:
+    metadata:
+      labels:
+        app: client
+    spec:
+      containers:
+      - name: client
+        image: fhe-market-client:prod
+        ports:
+        - containerPort: 3000
+        env:
+        - name: NODE_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: NODE_ENV
+        - name: NEXT_PUBLIC_RELAYER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: RELAYER_URL
+        - name: NEXT_PUBLIC_COPROCESSOR_URL
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: COPROCESSOR_URL
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "200m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: client-service
+  namespace: fhe-market
+  labels:
+    app: client
+spec:
+  selector:
+    app: client
+  ports:
+  - name: http
+    port: 3000
+    targetPort: 3000
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relayer
+  namespace: fhe-market
+  labels:
+    app: relayer
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: relayer
+  template:
+    metadata:
+      labels:
+        app: relayer
+    spec:
+      containers:
+      - name: relayer
+        image: fhe-market-relayer:prod
+        ports:
+        - containerPort: 8080
+        env:
+        - name: NODE_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: NODE_ENV
+        - name: POSTGRES_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: POSTGRES_HOST
+        - name: POSTGRES_DB
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: POSTGRES_DB
+        - name: POSTGRES_USER
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: POSTGRES_USER
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: fhe-market-secrets
+              key: POSTGRES_PASSWORD
+        - name: REDIS_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: REDIS_HOST
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: fhe-market-secrets
+              key: REDIS_PASSWORD
+        - name: COPROCESSOR_URL
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: COPROCESSOR_URL
+        - name: PRIVATE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: fhe-market-secrets
+              key: PRIVATE_KEY
+        - name: ZAMA_GATEWAY_KEY
+          valueFrom:
+            secretKeyRef:
+              name: fhe-market-secrets
+              key: ZAMA_GATEWAY_KEY
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "200m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: relayer-service
+  namespace: fhe-market
+  labels:
+    app: relayer
+spec:
+  selector:
+    app: relayer
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coprocessor
+  namespace: fhe-market
+  labels:
+    app: coprocessor
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: coprocessor
+  template:
+    metadata:
+      labels:
+        app: coprocessor
+    spec:
+      containers:
+      - name: coprocessor
+        image: fhe-market-coprocessor:prod
+        ports:
+        - containerPort: 8000
+        env:
+        - name: ENVIRONMENT
+          value: "production"
+        - name: REDIS_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: fhe-market-config
+              key: REDIS_HOST
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: fhe-market-secrets
+              key: REDIS_PASSWORD
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: coprocessor-service
+  namespace: fhe-market
+  labels:
+    app: coprocessor
+spec:
+  selector:
+    app: coprocessor
+  ports:
+  - name: http
+    port: 8000
+    targetPort: 8000
+  type: ClusterIP

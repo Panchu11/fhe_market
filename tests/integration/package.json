@@ -1,0 +1,30 @@
+{
+  "name": "fhe-market-integration-tests",
+  "version": "1.0.0",
+  "description": "Integration tests for FHE Market production deployment",
+  "main": "api-tests.js",
+  "scripts": {
+    "test": "node api-tests.js",
+    "test:bash": "bash integration-tests.sh",
+    "test:connectivity": "node api-tests.js && bash integration-tests.sh connectivity",
+    "test:fhe": "bash integration-tests.sh fhe",
+    "test:performance": "bash integration-tests.sh performance",
+    "test:all": "npm run test && npm run test:bash",
+    "report": "bash integration-tests.sh report"
+  },
+  "dependencies": {
+    "axios": "^1.5.0"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
+  "keywords": [
+    "fhe",
+    "homomorphic-encryption",
+    "integration-tests",
+    "zama",
+    "blockchain"
+  ],
+  "author": "FHE Market Team",
+  "license": "MIT"
+}

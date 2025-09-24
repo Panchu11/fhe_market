@@ -23,6 +23,9 @@ const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 const crypto = require('crypto');
 
+// Import Zama Gateway integration
+const { gatewayClient } = require('./gateway');
+
 // Configuration
 const PORT = process.env.PORT || 3001;
 const NODE_ENV = process.env.NODE_ENV || 'development';
@@ -360,10 +363,104 @@ app.get('/jobs/:jobId/status', async (req, res) => {
 });
 
 /**
- * Get relayer statistics
- * GET /stats
- * Returns: Usage statistics and metrics
+ * Request decryption of ciphertext via Zama Gateway
+ * POST /decrypt
+ * Body: { ciphertext, publicKey }
+ * Returns: { requestId, status }
  */
+app.post('/decrypt', async (req, res) => {
+  try {
+    const { ciphertext, publicKey } = req.body;
+    
+    if (!ciphertext || !publicKey) {
+      return res.status(400).json({ error: 'Missing ciphertext or publicKey' });
+    }
+    
+    log(`Decryption requested for ciphertext: ${ciphertext.substring(0, 50)}...`);
+    
+    // Request decryption from Zama Gateway
+    const requestId = await gatewayClient.requestDecryption(ciphertext, publicKey);
+    
+    res.json({
+      requestId,
+      status: 'pending',
+      message: 'Decryption request submitted to Zama Gateway'
+    });
+    
+  } catch (error) {
+    log(`Decryption request error: ${error.message}`, 'ERROR');
+    res.status(500).json({ error: 'Decryption request failed' });
+  }
+});
+
+/**
+ * Get decryption result by request ID
+ * GET /decrypt/:requestId
+ * Returns: { status, result?, timestamp }
+ */
+app.get('/decrypt/:requestId', async (req, res) => {
+  try {
+    const requestId = req.params.requestId;
+    
+    const result = await gatewayClient.getDecryptionResult(requestId);
+    
+    res.json(result);
+    
+  } catch (error) {
+    log(`Decryption result error: ${error.message}`, 'ERROR');
+    res.status(404).json({ error: 'Decryption result not found' });
+  }
+});
+
+/**
+ * Reencrypt plaintext for client delivery
+ * POST /reencrypt
+ * Body: { plaintext, clientPublicKey }
+ * Returns: { ciphertext }
+ */
+app.post('/reencrypt', async (req, res) => {
+  try {
+    const { plaintext, clientPublicKey } = req.body;
+    
+    if (!plaintext || !clientPublicKey) {
+      return res.status(400).json({ error: 'Missing plaintext or clientPublicKey' });
+    }
+    
+    const reencrypted = await gatewayClient.reencryptForClient(plaintext, clientPublicKey);
+    
+    log(`Result reencrypted for client: ${clientPublicKey.substring(0, 20)}...`);
+    
+    res.json({
+      ciphertext: reencrypted,
+      timestamp: new Date().toISOString()
+    });
+    
+  } catch (error) {
+    log(`Reencryption error: ${error.message}`, 'ERROR');
+    res.status(500).json({ error: 'Reencryption failed' });
+  }
+});
+
+/**
+ * Get Zama Gateway health and metrics
+ * GET /gateway/status
+ * Returns: Gateway status and metrics
+ */
+app.get('/gateway/status', async (req, res) => {
+  try {
+    const isHealthy = await gatewayClient.isHealthy();
+    const metrics = await gatewayClient.getMetrics();
+    
+    res.json({
+      healthy: isHealthy,
+      ...metrics
+    });
+    
+  } catch (error) {
+    log(`Gateway status error: ${error.message}`, 'ERROR');
+    res.status(500).json({ error: 'Gateway status check failed' });
+  }
+});
 app.get('/stats', async (req, res) => {
   try {
     const storageFiles = fs.readdirSync(STORAGE_DIR);
